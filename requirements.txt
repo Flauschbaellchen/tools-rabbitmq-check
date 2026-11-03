@@ -1,0 +1,3 @@
+textual>=8.2
+pika>=1.4
+paho-mqtt>=2.1
