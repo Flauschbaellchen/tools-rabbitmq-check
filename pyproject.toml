@@ -7,7 +7,7 @@ name = "rabbitmq-check"
 version = "0.1.0"
 description = "Terminal UI to check connections to a RabbitMQ broker via AMQP 0-9-1 or MQTT"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.15"
 dependencies = [
     "textual>=8.2.8",
     "pika>=1.5.1",
@@ -37,7 +37,7 @@ dev = [
 # --------------------------------------------------------------------------- #
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py315"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -59,7 +59,7 @@ select = [
 
 # --------------------------------------------------------------------------- #
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.15"
 files = ["src", "tests"]
 warn_unused_ignores = true
 warn_redundant_casts = true

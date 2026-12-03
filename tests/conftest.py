@@ -119,7 +119,7 @@ def tls_server(ca: trustme.CA, tmp_path: Path) -> Iterator[tuple[int, Path]]:
             try:
                 with ctx.wrap_socket(conn, server_side=True):
                     pass
-            except (ssl.SSLError, OSError):
+            except ssl.SSLError, OSError:
                 conn.close()
 
     thread = threading.Thread(target=serve, daemon=True)

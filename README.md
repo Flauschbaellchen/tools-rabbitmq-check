@@ -6,7 +6,7 @@ step it broke: TCP, the TLS handshake, login, or vhost access.
 
 ## Install and run
 
-Python 3.11 or newer. With [uv](https://docs.astral.sh/uv/):
+Python 3.15 or newer. With [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv tool install -e .      # installs the `rabbitmq-check` command
