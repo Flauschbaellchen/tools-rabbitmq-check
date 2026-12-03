@@ -2,9 +2,9 @@
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
-#     "textual>=8.2",
-#     "pika>=1.4",
-#     "paho-mqtt>=2.1",
+#     "textual>=8.2.8",
+#     "pika>=1.5.1",
+#     "paho-mqtt>=2.2.0",
 # ]
 # ///
 """RabbitMQ connection checker for AMQP 0-9-1 and MQTT, as a Textual TUI.
@@ -344,21 +344,22 @@ def check_amqp(
     )
     start = time.monotonic()
     try:
-        conn = pika.BlockingConnection(params)
+        conn = pika.Connection(params, timeout=p.timeout * 2)
     except pika.exceptions.ProbableAuthenticationError as e:
         raise CheckError(f"Authentication failed: {_pika_reason(e)}") from None
     except pika.exceptions.ProbableAccessDeniedError as e:
         raise CheckError(f"Access denied to vhost '{t.vhost or '/'}': {_pika_reason(e)}") from None
-    except pika.exceptions.AMQPError as e:
+    except (pika.exceptions.AMQPError, TimeoutError) as e:
         raise CheckError(f"AMQP connection failed: {type(e).__name__}: {_pika_reason(e)}") from None
     try:
         log(f"[green]✔[/] AMQP connection open to vhost '{escape(t.vhost or '/')}' in {_elapsed(start)}")
-        props = getattr(conn._impl, "server_properties", None) or {}
+        # The underlying SelectConnection; pika offers no public accessor.
+        props = getattr(getattr(conn, "_connection", None), "server_properties", None) or {}
         info = {k: _decode(props.get(k)) for k in ("product", "version", "cluster_name", "platform")}
         info = {k: v for k, v in info.items() if v}
         if info:
             log("  server: " + escape(", ".join(f"{k}={v}" for k, v in info.items())))
-        ch = conn.channel()
+        ch = conn.channel(timeout=p.timeout)
         log(f"[green]✔[/] channel {ch.channel_number} opened")
         if sub is None:
             ch.close()
@@ -408,8 +409,11 @@ def subscribe_amqp(
     prefetch = min(p.max_messages, MAX_PREFETCH)
     ch.basic_qos(prefetch_count=prefetch)
 
+    # pika runs on_message on its own consumer thread; this thread only waits.
     held = 0  # delivered but not acknowledged: handed back to the queue at the end
     reason: str | None = None  # why the subscription ends
+    ended = threading.Event()  # set together with reason
+    channel_error: list[BaseException] = []  # why the broker closed the channel
 
     def on_message(_ch, method, props, body: bytes) -> None:
         nonlocal held, reason
@@ -433,12 +437,22 @@ def subscribe_amqp(
                 f"{held} message(s) held unacknowledged ({sub.skipped} not matching the pattern),"
                 " which is the prefetch limit: the broker sends no more until they are released"
             )
+        if reason is not None:
+            ended.set()
 
     def on_cancelled(_frame) -> None:
         nonlocal reason
         reason = reason or "The broker cancelled the subscription (queue deleted?)"
+        ended.set()
+
+    def on_channel_closed(_ch, exc: BaseException) -> None:
+        channel_error.append(exc)
 
     ch.add_on_cancel_callback(on_cancelled)
+    # The thread-safe Channel has no close callback of its own; the wrapped
+    # pika channel's tells why the broker closed it.
+    with contextlib.suppress(AttributeError):
+        ch._channel.add_on_close_callback(on_channel_closed)
     try:
         tag = ch.basic_consume(queue, on_message)
     except pika.exceptions.ChannelClosedByBroker as e:
@@ -447,15 +461,18 @@ def subscribe_amqp(
     log(f"[green]✔[/] subscribed to queue '{_clean(queue)}', pattern '{_clean(pattern)}' ({mode})")
     sub.started()
     try:
-        while reason is None:
-            conn.process_data_events(time_limit=0.2)
+        while not ended.wait(0.2):
             _raise_if_cancelled(cancel)
-            if reason is None and sub.stop.is_set():
+            if sub.stop.is_set():
                 reason = "Stopped"
-    except pika.exceptions.ChannelClosedByBroker as e:
-        raise CheckError(f"The broker closed the channel: {_broker_reply(e)}") from None
-    except pika.exceptions.AMQPConnectionError as e:
-        raise CheckError(f"Connection lost: {_pika_reason(e)}") from None
+                break
+            if not conn.is_open:
+                lost = getattr(conn, "_closed_reason", None)
+                raise CheckError(f"Connection lost: {_pika_reason(lost) if lost else 'closed'}")
+            if not ch.is_open:
+                if channel_error and isinstance(channel_error[0], pika.exceptions.ChannelClosedByBroker):
+                    raise CheckError(f"The broker closed the channel: {_broker_reply(channel_error[0])}")
+                raise CheckError("The channel was closed")
     finally:
         _release(ch, tag, held)
     log(f"■ {escape(reason)}")
