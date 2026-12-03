@@ -1,0 +1,53 @@
+# Install once with:  uv run pre-commit install --install-hooks
+# (installs the pre-commit and pre-push hooks; see default_install_hook_types)
+default_install_hook_types: [pre-commit, pre-push]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.13.12
+    hooks:
+      - id: uv-lock
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        args: [-c, pyproject.toml, -q]
+        additional_dependencies: ["bandit[toml]"]
+
+  # mypy and pytest run in the project's own environment, so they see the
+  # real dependencies and versions from uv.lock.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run --frozen mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: pytest
+        name: pytest (unit tests)
+        # Integration tests need a broker; their coverage gate is in pyproject.toml.
+        entry: uv run --frozen pytest -q -m "not integration" --cov-fail-under=65
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]

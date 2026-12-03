@@ -4,20 +4,20 @@ A small terminal UI to test whether you can connect to a RabbitMQ broker via
 AMQP 0-9-1 or MQTT, with or without TLS. On failure it tells you at which
 step it broke: TCP, the TLS handshake, login, or vhost access.
 
-## Run
+## Install and run
 
-With [uv](https://docs.astral.sh/uv/) (dependencies are declared inline in the script):
-
-```sh
-uv run main.py
-```
-
-Or with pip (Python 3.10+):
+Python 3.11 or newer. With [uv](https://docs.astral.sh/uv/):
 
 ```sh
-pip install -r requirements.txt
-python main.py
+uv tool install -e .      # installs the `rabbitmq-check` command
+rabbitmq-check
 ```
+
+Or straight from the source tree, without installing: `uv run rabbitmq-check`.
+With pip: `pip install -e .`, then `rabbitmq-check` (or `python -m rabbitmq_check`).
+
+Install it editable (`-e`), as above, so that it keeps its settings in the
+project directory (see [Saved settings](#saved-settings)).
 
 ## Usage
 
@@ -104,5 +104,67 @@ MQTT topic exchange (`amq.topic` by default), where the AMQP routing key
 
 ## Saved settings
 
-The last inputs, including the Subscribe card, are saved to `.config` next to
-`main.py` and filled in on the next start. The password is never saved. `.config` is git-ignored.
+The last inputs, including the Subscribe card, are saved to `.config` in the
+project directory and filled in on the next start. The password is never
+saved. `.config` is git-ignored.
+
+A regular (non-editable) install has no project directory; it saves to
+`$XDG_CONFIG_HOME/rabbitmq-check/settings.ini` (`~/.config/rabbitmq-check/settings.ini`
+when `XDG_CONFIG_HOME` is unset) instead.
+
+## Development
+
+```sh
+uv sync                                  # creates .venv with the dev tools
+uv run pre-commit install --install-hooks
+```
+
+The project is laid out as a package under `src/rabbitmq_check/`:
+
+| Module        | Contents                                              |
+|---------------|-------------------------------------------------------|
+| `settings.py` | the `Settings` dataclass and the settings file        |
+| `checks.py`   | the TCP/TLS/AMQP/MQTT checks and subscriptions (no UI) |
+| `app.py`      | the Textual UI and the `main()` entry point           |
+
+Checks and tools, all configured in `pyproject.toml`:
+
+| Tool                 | Run with                         | In pre-commit |
+|----------------------|----------------------------------|---------------|
+| ruff (lint + format) | `uv run ruff check`, `uv run ruff format` | on commit |
+| mypy                 | `uv run mypy`                    | on commit     |
+| bandit               | `uv run bandit -c pyproject.toml -r src` | on commit |
+| pytest + coverage    | `uv run pytest`                  | unit tests, on push |
+
+`pre-commit` also keeps `uv.lock` in sync and runs the usual whitespace,
+YAML/TOML and private key checks.
+
+### Tests
+
+`uv run pytest` runs the unit and UI tests (UI tests use Textual's headless
+`run_test`). The integration tests in `tests/test_integration.py` need a
+RabbitMQ broker with the MQTT plugin and are skipped otherwise. The coverage
+gate (90 %) applies to the full run; the pre-push hook runs the unit tests
+alone with a lower gate.
+
+A throwaway broker in Docker, with the MQTT plugin and a `test` user:
+
+```sh
+echo '[rabbitmq_mqtt].' > /tmp/enabled_plugins
+docker run -d --rm --name rmq-test -p 5672:5672 -p 1883:1883 \
+    -e RABBITMQ_DEFAULT_USER=test -e RABBITMQ_DEFAULT_PASS=test \
+    -v /tmp/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro rabbitmq:4
+
+RABBITMQ_CHECK_TEST_PORT=5672 RABBITMQ_CHECK_TEST_MQTT_PORT=1883 \
+RABBITMQ_CHECK_TEST_USER=test RABBITMQ_CHECK_TEST_PASSWORD=test uv run pytest
+```
+
+| Variable                        | Default     |
+|---------------------------------|-------------|
+| `RABBITMQ_CHECK_TEST_HOST`      | `127.0.0.1` |
+| `RABBITMQ_CHECK_TEST_PORT`      | (unset: integration tests skipped) |
+| `RABBITMQ_CHECK_TEST_MQTT_PORT` | (unset: MQTT tests skipped) |
+| `RABBITMQ_CHECK_TEST_USER`      | `guest`     |
+| `RABBITMQ_CHECK_TEST_PASSWORD`  | `guest`     |
+
+RabbitMQ lets `guest` log in from localhost only, so a broker in Docker needs its own user.

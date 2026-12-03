@@ -1,0 +1,94 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rabbitmq-check"
+version = "0.1.0"
+description = "Terminal UI to check connections to a RabbitMQ broker via AMQP 0-9-1 or MQTT"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=8.2.8",
+    "pika>=1.5.1",
+    "paho-mqtt>=2.2.0",
+]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking :: Monitoring",
+]
+
+[project.scripts]
+rabbitmq-check = "rabbitmq_check.app:main"
+
+[dependency-groups]
+dev = [
+    "bandit[toml]>=1.9.4",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "trustme>=1.2",
+]
+
+# --------------------------------------------------------------------------- #
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle, pyflakes
+    "I",             # isort
+    "UP",            # pyupgrade
+    "B",             # bugbear
+    "BLE",           # blind except
+    "C4",            # comprehensions
+    "SIM",           # simplify
+    "RUF",           # ruff-specific
+    "PT",            # pytest style
+    "S",             # bandit (fast, in-editor; bandit itself runs in pre-commit)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]  # assert, test passwords
+
+# --------------------------------------------------------------------------- #
+[tool.mypy]
+python_version = "3.11"
+files = ["src", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = ["pika", "pika.*"]
+ignore_missing_imports = true
+
+# --------------------------------------------------------------------------- #
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
+
+# --------------------------------------------------------------------------- #
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--cov", "--cov-report=term-missing"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs a RabbitMQ broker (set RABBITMQ_CHECK_TEST_PORT; see README)",
+]
+
+[tool.coverage.run]
+source = ["rabbitmq_check"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 90  # with the integration tests; see README
+exclude_also = ["if TYPE_CHECKING:"]
