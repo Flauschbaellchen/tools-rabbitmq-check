@@ -48,6 +48,7 @@ project directory (see [Saved settings](#saved-settings)).
 | `ctrl+t` | Test connection                                         |
 | `ctrl+s` | Test connection, then subscribe                         |
 | `ctrl+l` | Clear the output                                        |
+| `ctrl+c` | Copy the text selected (by dragging) in the output, as plain text |
 | `esc`    | End a subscription, stop a running check, or quit when idle |
 
 ## Subscribing

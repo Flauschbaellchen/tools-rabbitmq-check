@@ -3,10 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from textual.geometry import Offset
+from textual.selection import Selection
 from textual.widgets import Checkbox, Input, Label, RichLog, Select
 
 from rabbitmq_check import app as app_module
-from rabbitmq_check.app import RabbitCheckApp
+from rabbitmq_check.app import RabbitCheckApp, SelectableRichLog
 from rabbitmq_check.settings import AUTH_TLS, Settings, load_settings, save_settings
 
 
@@ -197,3 +199,51 @@ def test_main_runs_app(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(RabbitCheckApp, "run", lambda self: ran.append(self))
     app_module.main()
     assert len(ran) == 1
+
+
+async def test_log_selection_copies_plain_text() -> None:
+    app = RabbitCheckApp()
+    async with app.run_test() as pilot:
+        log = app.query_one(SelectableRichLog)
+        log.write("[green]OK[/] connected")
+        log.write("[bold red]FAIL[/] nope")
+        await pilot.pause()
+        result = log.get_selection(Selection(None, None))
+        assert result is not None
+        text, ending = result
+        assert text.splitlines()[-2:] == ["OK connected", "FAIL nope"]
+        assert "[" not in text
+        assert "\x1b" not in text
+        assert ending == "\n"
+        # Lines carry offset metadata, which lets the mouse select them.
+        strip = log.render_line(0)
+        assert any(seg.style and seg.style.meta.get("offset") for seg in strip)
+        # The on-screen line still has its colour.
+        assert any(seg.style and seg.style.color for seg in log.render_line(len(log.lines) - 2))
+
+
+async def test_log_selection_is_highlighted() -> None:
+    app = RabbitCheckApp()
+    async with app.run_test() as pilot:
+        log = app.query_one(SelectableRichLog)
+        log.write("[green]OK[/] connected")
+        await pilot.pause()
+        y = len(log.lines) - 1
+        before = log.render_line(y)
+        app.screen.selections = {log: Selection(Offset(0, y), Offset(2, y))}
+        await pilot.pause()
+        highlighted = log.render_line(y)
+        assert highlighted.text == before.text
+        assert list(highlighted) != list(before)
+        # The selected "OK" keeps its own (green) text colour, readable on the tint.
+        ok = next(seg for seg in highlighted if seg.text.startswith("OK"))
+        assert ok.style is not None
+        ok_before = next(seg for seg in before if seg.text.startswith("OK"))
+        assert ok_before.style is not None
+        assert ok.style.color == ok_before.style.color
+        assert ok.style.color != ok.style.bgcolor
+        app.screen.selections = {log: Selection(None, None)}
+        await pilot.pause()
+        copied = app.screen.get_selected_text()
+        assert copied is not None
+        assert copied.splitlines()[-1] == "OK connected"

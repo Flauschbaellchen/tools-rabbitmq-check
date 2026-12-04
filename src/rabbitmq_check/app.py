@@ -9,10 +9,14 @@ from pathlib import Path
 from typing import ClassVar
 
 from rich.markup import escape
+from rich.segment import Segment
+from rich.style import Style as RichStyle
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.selection import Selection
+from textual.strip import Strip
 from textual.theme import Theme
 from textual.widgets import Button, Checkbox, Input, Label, RichLog, Select
 
@@ -36,6 +40,47 @@ TOPIC_HINTS = {
 
 def field(label: str, widget, classes: str = "", field_id: str | None = None) -> Vertical:
     return Vertical(Label(label, classes="field-label"), widget, classes=f"field {classes}".strip(), id=field_id)
+
+
+class SelectableRichLog(RichLog):
+    """A RichLog whose text can be mouse-selected and copied (ctrl+c) as plain text.
+
+    Textual's RichLog does not support selection; this adds the hooks Textual's
+    plain Log uses, on top of RichLog's already-coloured lines.
+    """
+
+    def render_line(self, y: int) -> Strip:
+        scroll_x, scroll_y = self.scroll_offset
+        line_y = scroll_y + y
+        width = self.scrollable_content_region.width
+        strip = self._render_line(line_y, scroll_x, width)
+        selection = self.text_selection
+        if selection is not None and line_y < len(self.lines):
+            span = selection.get_span(line_y)
+            if span is not None:
+                start, end = span
+                text_len = len(self.lines[line_y].text.rstrip())
+                end = text_len if end == -1 else min(end, text_len)
+                start = min(max(start - scroll_x, 0), strip.cell_length)
+                end = min(max(end - scroll_x, 0), strip.cell_length)
+                if end > start:
+                    # Only tint the background: the theme's selection colour
+                    # would otherwise also replace (and hide) the text colours.
+                    bgcolor = self.screen.get_component_rich_style("screen--selection").bgcolor
+                    style = RichStyle(bgcolor=bgcolor) if bgcolor else RichStyle(reverse=True)
+                    before, selected, after = strip.divide([start, end, strip.cell_length])
+                    selected = Strip(Segment.apply_style(selected, post_style=style), selected.cell_length)
+                    strip = Strip.join([before, selected, after])
+        return strip.apply_style(self.rich_style).apply_offsets(scroll_x, line_y)
+
+    def get_selection(self, selection: Selection) -> tuple[str, str] | None:
+        # Strip.text is the raw characters only: no colours, markup or escape codes.
+        text = "\n".join(line.text.rstrip() for line in self.lines)
+        return selection.extract(text), "\n"
+
+    def selection_updated(self, selection: Selection | None) -> None:
+        self._line_cache.clear()
+        self.refresh()
 
 
 def card(title: str, card_id: str) -> Vertical:
@@ -249,7 +294,7 @@ class RabbitCheckApp(App):
             yield Button("Subscribe", id="subscribe", compact=True)
             yield Button("Clear", id="clear", compact=True)
             yield Label("ctrl+t test · ctrl+s subscribe · ctrl+l clear · esc stop", id="shortcuts")
-        log = RichLog(id="log", markup=True, wrap=True)
+        log = SelectableRichLog(id="log", markup=True, wrap=True)
         log.border_title = "Output"
         yield log
 
